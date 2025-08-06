@@ -48,13 +48,13 @@ auto_tag_thread = true
 
 [UI]
 # Name of the app and chatbot.
-name = "Chatbot"
+name = "Business Analyst - Langroid"
 
 # Show the readme while the thread is empty.
 show_readme_as_default = true
 
 # Description of the app and chatbot. This is used for HTML tags.
-# description = ""
+description = "Conversational Business Analyst powered by Langroid multi-agent system with Danish business standards"
 
 # Large size content are by default collapsed for a cleaner ui
 default_collapse_content = true
@@ -92,9 +92,9 @@ cot = "full"
     #paper = "#FFFFFF"
 
     [UI.theme.light.primary]
-        #main = "#F80061"
-        #dark = "#980039"
-        #light = "#FFE7EB"
+        main = "#0066CC"
+        dark = "#004499"
+        light = "#E6F2FF"
 
 # Override default MUI dark theme. (Check theme.ts)
 [UI.theme.dark]
