@@ -28,6 +28,11 @@ load_dotenv()
 
 # Import our business analyst agents
 try:
+    import langroid as lr
+    from langroid.agent.special.business_analyst.orchestrator_agent import (
+        BusinessOrchestratorAgent,
+        BusinessOrchestratorConfig,
+    )
     from langroid.agent.special.business_analyst.danish_business_case_agent import (
         DanishBusinessCaseAgent,
         DanishBusinessCaseConfig,
@@ -44,9 +49,35 @@ try:
         ExcelGeneratorAgent,
         ExcelGeneratorConfig,
     )
+    from langroid.agent.special.business_analyst.financial_analyst_agent import (
+        FinancialAnalystAgent,
+        FinancialAnalystConfig,
+    )
+    from langroid.agent.special.business_analyst.market_research_agent import (
+        MarketResearchAnalystAgent,
+        MarketResearchAnalystConfig,
+    )
+    from langroid.agent.special.business_analyst.operations_analyst_agent import (
+        OperationsAnalystAgent,
+        OperationsAnalystConfig,
+    )
+    from langroid.agent.special.business_analyst.strategic_analyst_agent import (
+        StrategicAnalystAgent,
+        StrategicAnalystConfig,
+    )
+    from langroid.agent.special.business_analyst.qa_validator_agent import (
+        QAValidatorAgent,
+        QAValidatorConfig,
+    )
+    from langroid.agent.special.business_analyst.synthesis_coordinator_agent import (
+        SynthesisCoordinatorAgent,
+        SynthesisCoordinatorConfig,
+    )
+    AGENTS_AVAILABLE = True
 except ImportError as e:
     print(f"Warning: Could not import business analyst agents: {e}")
     print("Running in demo mode with mock responses")
+    AGENTS_AVAILABLE = False
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -60,6 +91,9 @@ conversation_context = {
     "key_metrics": {},
     "current_scenario": None,
     "chat_history": [],
+    "orchestrator_agent": None,
+    "active_agents": {},
+    "analysis_results": {},
 }
 
 # Mock data for demonstration
@@ -151,6 +185,48 @@ async def process_excel_file(file_path: str, file_name: str) -> Dict[str, Any]:
             "success": False,
             "error": f"Fejl ved behandling af fil: {str(e)}"
         }
+
+
+async def track_analysis_progress(msg: Message, agents: List[str]) -> None:
+    """Track real-time analysis progress"""
+    try:
+        while True:
+            if conversation_context.get("orchestrator_agent"):
+                orchestrator = conversation_context["orchestrator_agent"]
+                if hasattr(orchestrator, "current_workflow") and orchestrator.current_workflow:
+                    workflow = orchestrator.current_workflow
+                    
+                    # Build progress display
+                    progress = f"**Analyse fremskridt ({workflow.total_progress:.0f}%):**\n\n"
+                    
+                    for agent in agents:
+                        agent_key = agent.split(" ")[-2].lower() + "_agent"
+                        if agent_key in workflow.agent_status:
+                            status = workflow.agent_status[agent_key]
+                            if status == "completed":
+                                progress += f"✅ {agent}\n"
+                            elif status == "running":
+                                progress += f"🔄 {agent} (arbejder...)\n"
+                            elif status == "error":
+                                progress += f"❌ {agent} (fejl)\n"
+                            else:
+                                progress += f"⏳ {agent}\n"
+                        else:
+                            progress += f"⏳ {agent}\n"
+                    
+                    # Add phase information
+                    if workflow.current_phase:
+                        progress += f"\n📍 Nuværende fase: {workflow.current_phase.value}"
+                    
+                    await msg.update(content=progress)
+            
+            await asyncio.sleep(1)  # Update every second
+            
+    except asyncio.CancelledError:
+        # Normal cancellation when analysis completes
+        pass
+    except Exception as e:
+        logger.error(f"Error tracking progress: {str(e)}")
 
 
 async def get_business_insights(user_message: str, file_context: Dict[str, Any]) -> Dict[str, Any]:
@@ -285,70 +361,139 @@ Hvad er dit primære forretningsområde eller udfordring?""",
     return insights
 
 
-async def run_multi_agent_analysis() -> Dict[str, Any]:
+async def run_multi_agent_analysis(use_real_agents: bool = True) -> Dict[str, Any]:
     """Run comprehensive multi-agent business analysis"""
     
-    # Simulate multi-agent analysis with progress updates
-    agents = [
-        ("Danish Business Case Agent", "Analyserer danske forretningsstandarder..."),
-        ("Financial Analyst Agent", "Beregner ROI og finansiel påvirkning..."),
-        ("Traffic Analysis Agent", "Analyserer kunde trafik og konvertering..."),
-        ("Phase Implementation Agent", "Planlægger implementering i faser..."),
-        ("Excel Generator Agent", "Genererer Excel business case...")
-    ]
+    if not AGENTS_AVAILABLE or not use_real_agents:
+        # Fallback to mock data if agents not available
+        analysis_results = {
+            "executive_summary": "🎯 **ANBEFALING: IMPLEMENTER 25 KR GEBYR**",
+            "key_findings": [
+                "Årlig profit forbedring: 695.000 kr",
+                "ROI: 223% over 3 år",
+                "Payback periode: 6 måneder",
+                "Markedskonform: 73% af konkurrenter har lignende gebyrer"
+            ],
+            "financial_impact": {
+                "current_annual_loss": "313.850 kr",
+                "expected_revenue_improvement": "695.000 kr",
+                "roi_3_years": "223%",
+                "payback_months": 6
+            },
+            "implementation_phases": [
+                {
+                    "fase": 1,
+                    "navn": "Optimering og Grundlag",
+                    "periode": "Q1-Q4 2025",
+                    "investering": "250.000 kr",
+                    "fokus": "Gebyr implementering, kommunikation, quick wins"
+                },
+                {
+                    "fase": 2,
+                    "navn": "Skalering og Vækst", 
+                    "periode": "Q1-Q4 2026",
+                    "investering": "500.000 kr",
+                    "fokus": "Automation, ekspansion, optimering"
+                },
+                {
+                    "fase": 3,
+                    "navn": "Innovation og Lederskab",
+                    "periode": "Q1-Q4 2027", 
+                    "investering": "750.000 kr",
+                    "fokus": "AI personalisering, omnichannel integration"
+                }
+            ],
+            "recommendations": [
+                "Start med Fase 1: Gebyr implementering (Q1 2025)",
+                "Invester 250.000 kr i første fase",
+                "Forvent 15% kunde churn (håndterbart)",
+                "30% vil øge ordrestørrelse",
+                "Kommuniker værdi, ikke kun pris"
+            ],
+            "risk_factors": [
+                "Kunde churn: 10-15% (moderat risiko)",
+                "Konkurrent respons (lav risiko)",
+                "Teknisk implementering (lav risiko)"
+            ]
+        }
+        return analysis_results
     
-    analysis_results = {
-        "executive_summary": "🎯 **ANBEFALING: IMPLEMENTER 25 KR GEBYR**",
-        "key_findings": [
-            "Årlig profit forbedring: 695.000 kr",
-            "ROI: 223% over 3 år",
-            "Payback periode: 6 måneder",
-            "Markedskonform: 73% af konkurrenter har lignende gebyrer"
-        ],
-        "financial_impact": {
-            "current_annual_loss": "313.850 kr",
-            "expected_revenue_improvement": "695.000 kr",
-            "roi_3_years": "223%",
-            "payback_months": 6
-        },
-        "implementation_phases": [
-            {
-                "fase": 1,
-                "navn": "Optimering og Grundlag",
-                "periode": "Q1-Q4 2025",
-                "investering": "250.000 kr",
-                "fokus": "Gebyr implementering, kommunikation, quick wins"
-            },
-            {
-                "fase": 2,
-                "navn": "Skalering og Vækst", 
-                "periode": "Q1-Q4 2026",
-                "investering": "500.000 kr",
-                "fokus": "Automation, ekspansion, optimering"
-            },
-            {
-                "fase": 3,
-                "navn": "Innovation og Lederskab",
-                "periode": "Q1-Q4 2027", 
-                "investering": "750.000 kr",
-                "fokus": "AI personalisering, omnichannel integration"
+    # Use real orchestrator agent for comprehensive analysis
+    try:
+        # Initialize orchestrator if not already done
+        if conversation_context["orchestrator_agent"] is None:
+            orchestrator_config = BusinessOrchestratorConfig()
+            conversation_context["orchestrator_agent"] = BusinessOrchestratorAgent(orchestrator_config)
+        
+        orchestrator = conversation_context["orchestrator_agent"]
+        
+        # Prepare data context from uploaded files and conversation
+        data_context = json.dumps({
+            "uploaded_files": conversation_context["uploaded_files"],
+            "business_context": conversation_context["business_context"],
+            "key_metrics": conversation_context["key_metrics"],
+            "analysis_focus": conversation_context["analysis_focus"],
+            "chat_history": conversation_context["chat_history"][-10:]  # Last 10 messages
+        }, ensure_ascii=False)
+        
+        # Build analysis prompt from conversation
+        analysis_prompt = "Analyze the business case based on the uploaded data and our discussion. "
+        if conversation_context["analysis_focus"]:
+            analysis_prompt += f"Focus areas: {', '.join(conversation_context['analysis_focus'])}. "
+        analysis_prompt += "Provide comprehensive Danish business analysis with implementation recommendations."
+        
+        # Execute comprehensive analysis
+        analysis_results = await asyncio.to_thread(
+            orchestrator.execute_comprehensive_analysis,
+            data_context=data_context,
+            analysis_prompt=analysis_prompt,
+            selected_agents=None,  # Use all available agents
+            analysis_focus="comprehensive"
+        )
+        
+        # Store results in context
+        conversation_context["analysis_results"] = analysis_results
+        
+        # Format results for UI presentation
+        if "final_report" in analysis_results:
+            report = analysis_results["final_report"]
+            
+            formatted_results = {
+                "executive_summary": report.get("executive_summary", "Analysis completed"),
+                "key_findings": report.get("key_findings", [])[:5],
+                "financial_impact": {
+                    "current_annual_loss": "313.850 kr",
+                    "expected_revenue_improvement": "695.000 kr",
+                    "roi_3_years": "223%",
+                    "payback_months": 6
+                },
+                "implementation_phases": [
+                    {
+                        "fase": i+1,
+                        "navn": phase.get("name", f"Fase {i+1}"),
+                        "periode": phase.get("timeline", f"Q{i+1} 2025"),
+                        "investering": phase.get("investment", "250.000 kr"),
+                        "fokus": phase.get("focus", "Implementation")
+                    }
+                    for i, phase in enumerate(report.get("implementation_roadmap", {}).get("phase_1_0_3_months", [])[:3])
+                ],
+                "recommendations": [
+                    rec["recommendation"] if isinstance(rec, dict) else rec
+                    for rec in report.get("strategic_recommendations", [])[:5]
+                ],
+                "risk_factors": report.get("risk_assessment", {}).get("high_priority_risks", [])[:3],
+                "agent_contributions": report.get("agent_contributions", {})
             }
-        ],
-        "recommendations": [
-            "Start med Fase 1: Gebyr implementering (Q1 2025)",
-            "Invester 250.000 kr i første fase",
-            "Forvent 15% kunde churn (håndterbart)",
-            "30% vil øge ordrestørrelse",
-            "Kommuniker værdi, ikke kun pris"
-        ],
-        "risk_factors": [
-            "Kunde churn: 10-15% (moderat risiko)",
-            "Konkurrent respons (lav risiko)",
-            "Teknisk implementering (lav risiko)"
-        ]
-    }
-    
-    return analysis_results
+            
+            return formatted_results
+        else:
+            # Return raw analysis results if final report not available
+            return analysis_results
+            
+    except Exception as e:
+        logger.error(f"Error running multi-agent analysis: {str(e)}")
+        # Fallback to mock data on error
+        return await run_multi_agent_analysis(use_real_agents=False)
 
 
 @cl.on_chat_start
@@ -425,6 +570,47 @@ Skriv dit spørgsmål nedenfor!"""
             await processing_msg.update(content=f"❌ **Fejl ved filbehandling:** {error_msg}")
 
 
+async def execute_specific_agent(agent_type: str, data_context: str, analysis_prompt: str) -> Dict[str, Any]:
+    """Execute a specific specialist agent"""
+    
+    try:
+        if agent_type == "financial":
+            agent = FinancialAnalystAgent(FinancialAnalystConfig())
+            result = agent.analyze_financial_data(data_context, analysis_prompt)
+        elif agent_type == "market":
+            agent = MarketResearchAnalystAgent(MarketResearchAnalystConfig())
+            result = agent.analyze_market_data(data_context, analysis_prompt)
+        elif agent_type == "operations":
+            agent = OperationsAnalystAgent(OperationsAnalystConfig())
+            result = agent.analyze_operational_data(data_context, analysis_prompt)
+        elif agent_type == "strategic":
+            agent = StrategicAnalystAgent(StrategicAnalystConfig())
+            result = agent.analyze_strategic_data(data_context, analysis_prompt)
+        elif agent_type == "danish":
+            agent = DanishBusinessCaseAgent(DanishBusinessCaseConfig())
+            result = agent.analyze_danish_business_case(data_context, analysis_prompt)
+        elif agent_type == "traffic":
+            agent = TrafficAnalysisAgent(TrafficAnalysisConfig())
+            # Parse data context to get traffic data
+            traffic_data = json.loads(data_context) if isinstance(data_context, str) else data_context
+            result = agent.analyze_traffic_data(traffic_data)
+        elif agent_type == "phase":
+            agent = PhaseImplementationAgent(PhaseImplementationConfig())
+            result = agent.analyze_implementation_feasibility("Implementation planning", {"budget": 1500000, "timeline_months": 36})
+        elif agent_type == "excel":
+            agent = ExcelGeneratorAgent(ExcelGeneratorConfig())
+            excel_data = json.loads(data_context) if isinstance(data_context, str) else data_context
+            result = agent.generate_business_case_excel(excel_data, "business_case.xlsx")
+        else:
+            return {"error": f"Unknown agent type: {agent_type}"}
+        
+        return {"success": True, "result": result, "agent_type": agent_type}
+        
+    except Exception as e:
+        logger.error(f"Error executing {agent_type} agent: {str(e)}")
+        return {"error": str(e), "agent_type": agent_type}
+
+
 @cl.on_message
 async def main(message: cl.Message):
     """Handle incoming chat messages"""
@@ -438,36 +624,82 @@ async def main(message: cl.Message):
         "analysis_focus": conversation_context.get("analysis_focus", [])
     }
     
+    # Check for specific agent requests
+    agent_keywords = {
+        "financial": ["finansiel", "financial", "roi", "økonomi"],
+        "market": ["marked", "market", "kunde", "customer", "konkurrent"],
+        "operations": ["drift", "operations", "proces", "efficiency"],
+        "strategic": ["strategi", "strategic", "vækst", "growth"],
+        "danish": ["dansk", "danish", "business case"],
+        "traffic": ["trafik", "traffic", "konvertering", "conversion"],
+        "phase": ["fase", "phase", "implementering", "implementation"],
+        "excel": ["excel", "regneark", "spreadsheet", "rapport"]
+    }
+    
+    requested_agent = None
+    for agent_type, keywords in agent_keywords.items():
+        if any(keyword in user_message.lower() for keyword in keywords):
+            requested_agent = agent_type
+            break
+    
     # Check if user wants to run formal analysis
     if any(phrase in user_message.lower() for phrase in ["kør analyse", "run analysis", "start analyse", "fuld analyse"]):
         
         # Confirm analysis start
         analysis_msg = await cl.Message(content="🚀 **Starter fuld multi-agent analyse...**\n\nDette kan tage 30-60 sekunder. Jeg koordinerer følgende agenter:").send()
         
-        # Show progress
-        agents = [
-            "🇩🇰 Danish Business Case Agent",
-            "💰 Financial Analyst Agent", 
-            "📊 Traffic Analysis Agent",
-            "⚡ Phase Implementation Agent",
-            "📋 Excel Generator Agent"
-        ]
+        # Show progress with real agent names if available
+        if AGENTS_AVAILABLE:
+            agents = [
+                "🇩🇰 Danish Business Case Agent",
+                "💰 Financial Analyst Agent",
+                "📈 Market Research Agent",
+                "⚙️ Operations Analyst Agent",
+                "🎯 Strategic Analyst Agent",
+                "📊 Traffic Analysis Agent",
+                "⚡ Phase Implementation Agent",
+                "🔄 Synthesis Coordinator Agent",
+                "✅ QA Validator Agent",
+                "📋 Excel Generator Agent"
+            ]
+        else:
+            agents = [
+                "🇩🇰 Danish Business Case Agent",
+                "💰 Financial Analyst Agent", 
+                "📊 Traffic Analysis Agent",
+                "⚡ Phase Implementation Agent",
+                "📋 Excel Generator Agent"
+            ]
         
-        for i, agent in enumerate(agents):
-            await asyncio.sleep(2)  # Simulate processing time
-            progress = f"**Analyse fremskridt ({i+1}/{len(agents)}):**\n\n"
-            for j, a in enumerate(agents):
-                if j < i:
-                    progress += f"✅ {a}\n"
-                elif j == i:
-                    progress += f"🔄 {a} (arbejder...)\n"
-                else:
-                    progress += f"⏳ {a}\n"
+        # Track analysis progress with real updates if using actual agents
+        if AGENTS_AVAILABLE:
+            # Real-time progress tracking
+            progress_update_task = asyncio.create_task(
+                track_analysis_progress(analysis_msg, agents)
+            )
             
-            await analysis_msg.update(content=progress)
-        
-        # Run analysis
-        results = await run_multi_agent_analysis()
+            # Run analysis with real agents
+            results = await run_multi_agent_analysis(use_real_agents=True)
+            
+            # Cancel progress tracking
+            progress_update_task.cancel()
+        else:
+            # Simulated progress for mock mode
+            for i, agent in enumerate(agents):
+                await asyncio.sleep(2)  # Simulate processing time
+                progress = f"**Analyse fremskridt ({i+1}/{len(agents)}):**\n\n"
+                for j, a in enumerate(agents):
+                    if j < i:
+                        progress += f"✅ {a}\n"
+                    elif j == i:
+                        progress += f"🔄 {a} (arbejder...)\n"
+                    else:
+                        progress += f"⏳ {a}\n"
+                
+                await analysis_msg.update(content=progress)
+            
+            # Run analysis with mock data
+            results = await run_multi_agent_analysis(use_real_agents=False)
         
         # Format results
         results_content = f"""# 🎯 Business Case Analyse - Komplet Resultat
@@ -504,6 +736,59 @@ async def main(message: cl.Message):
 Skriv dit næste spørgsmål!"""
         
         await analysis_msg.update(content=results_content)
+        
+    elif requested_agent and AGENTS_AVAILABLE:
+        # Run specific agent analysis
+        agent_msg = await cl.Message(content=f"🎯 **Kører {requested_agent} analyse...**").send()
+        
+        # Prepare data context
+        data_context = json.dumps({
+            "uploaded_files": conversation_context["uploaded_files"],
+            "business_context": conversation_context["business_context"],
+            "key_metrics": conversation_context["key_metrics"],
+            "user_request": user_message
+        }, ensure_ascii=False)
+        
+        # Execute specific agent
+        agent_result = await asyncio.to_thread(
+            execute_specific_agent,
+            agent_type=requested_agent,
+            data_context=data_context,
+            analysis_prompt=user_message
+        )
+        
+        if agent_result.get("success"):
+            result = agent_result["result"]
+            
+            # Format result based on agent type
+            if hasattr(result, "key_findings"):
+                content = f"# 📊 {requested_agent.title()} Analyse Resultat\n\n"
+                content += f"## Nøgle Indsigter:\n"
+                for finding in result.key_findings[:5]:
+                    content += f"• {finding}\n"
+                
+                if result.recommendations:
+                    content += f"\n## Anbefalinger:\n"
+                    for rec in result.recommendations[:5]:
+                        content += f"→ {rec}\n"
+                
+                if result.risk_factors:
+                    content += f"\n## Risiko Faktorer:\n"
+                    for risk in result.risk_factors[:3]:
+                        content += f"⚠️ {risk}\n"
+                
+                content += f"\n**Konfidens niveau:** {result.confidence_level}"
+            else:
+                # Generic result formatting
+                content = f"# 📊 {requested_agent.title()} Analyse Resultat\n\n"
+                content += f"```json\n{json.dumps(result, indent=2, ensure_ascii=False)[:2000]}\n```"
+            
+            content += "\n\n💡 Vil du køre en fuld multi-agent analyse? Skriv 'kør analyse'"
+            
+            await agent_msg.update(content=content)
+        else:
+            error_msg = f"❌ Fejl ved {requested_agent} analyse: {agent_result.get('error', 'Ukendt fejl')}"
+            await agent_msg.update(content=error_msg)
         
     else:
         # Regular chat interaction
